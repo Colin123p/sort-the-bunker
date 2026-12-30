@@ -1,0 +1,24 @@
+# Hält die kostenlose Datenbank wach, damit gespeicherte Bunker auch nach Wochen ohne Spieler sofort da sind.
+# Supabase legt Gratis-Projekte nach 7 Tagen ohne Nutzung schlafen, GitHub schaltet Zeitpläne nach 60 Tagen ohne Commit ab.
+name: wach
+on:
+  schedule: [{ cron: '23 5 * * *' }]
+  workflow_dispatch:
+permissions: { contents: write }
+jobs:
+  wach:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Datenbank anstupsen
+        run: |
+          set -e
+          U=$(curl -sf https://raw.githubusercontent.com/${{ github.repository }}/main/config.js | grep -o 'https://[a-z]*\.supabase\.co')
+          K=$(curl -sf https://raw.githubusercontent.com/${{ github.repository }}/main/config.js | grep -o 'sb_publishable_[A-Za-z0-9_-]*')
+          # bk_puls liest nur eine Zahl, es entsteht nichts
+          curl -sf --retry 5 --retry-delay 20 -X POST "$U/rest/v1/rpc/bk_puls" -H "apikey: $K" -H 'Content-Type: application/json' -d '{}'
+      - name: Einmal im Monat ein Lebenszeichen, damit GitHub den Zeitplan nicht abschaltet
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          [ "$(date +%d)" = "01" ] || exit 0
+          S=$(gh api repos/${{ github.repository }}/contents/puls.txt --jq .sha 2>/dev/null || true)
+          gh api -X PUT repos/${{ github.repository }}/contents/puls.txt -f message='Lebenszeichen' -f content="$(date -u | base64)" ${S:+-f sha=$S} >/dev/null
